@@ -25,6 +25,7 @@
     },
     "scripts": {
         "start": "concurrently \"npm run start:react\" \"npm run start:flask\"",
+        "start:react": "react-scripts start",
         "build": "react-scripts build",
         "test": "react-scripts test",
         "eject": "react-scripts eject",
@@ -51,5 +52,6 @@
     },
     "devDependencies": {
         "concurrently": "^9.1.2"
-    }
+    },
+    "proxy": "http://localhost:5001"
 }

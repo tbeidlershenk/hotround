@@ -4,7 +4,6 @@ import Typography from "@mui/joy/Typography";
 import Autocomplete from "@mui/joy/Autocomplete";
 import { createFilterOptions } from "@mui/material/Autocomplete";
 import Input from "@mui/joy/Input";
-import Button from "@mui/joy/Button";
 import { Box, ListItem } from "@mui/joy";
 import UsedLayoutsCard from "./cards/UsedLayoutsCard";
 import HorizontalCourseCard from "./cards/HorizontalCourseCard";
@@ -14,11 +13,8 @@ import LayoutOption from "./components/LayoutOption";
 const status_none = -1;
 const status_success = 0;
 const status_error_no_matches = 1;
-const status_error_no_layouts = 2;
-const status_error_no_rounds = 3;
 
 export default function RatingCalculator({ courseOptions }) {
-    const [course, setCourse] = React.useState("");
     const [layout, setLayout] = React.useState(null);
     const [score, setScore] = React.useState(0);
     // Represents the status of the last API call
@@ -58,9 +54,6 @@ export default function RatingCalculator({ courseOptions }) {
             .catch((error) => {
                 console.error("Error fetching layouts:", error);
             });
-
-        // Set the new course
-        setCourse(course);
     }
 
     function body() {
@@ -80,13 +73,13 @@ export default function RatingCalculator({ courseOptions }) {
             }
             return (
                 <Grid container spacing={2} sx={{ justifyContent: "center" }}>
-                    <Grid item xs={12} sm={6} md={6} lg={6}>
+                    <Grid xs={12} sm={6} md={6} lg={6}>
                         <RatingStatsCard layout={layout} score={score} />
                     </Grid>
-                    <Grid item xs={12} sm={6} md={6} lg={6}>
+                    <Grid xs={12} sm={6} md={6} lg={6}>
                         <UsedLayoutsCard layout_names_and_links={layout.layout_names_and_links} />
                     </Grid>
-                    <Grid item sm={12} md={12} lg={12}>
+                    <Grid sm={12} md={12} lg={12}>
                         <HorizontalCourseCard layout={layout} />
                     </Grid>
                 </Grid>
@@ -108,8 +101,8 @@ export default function RatingCalculator({ courseOptions }) {
 
     return (
         <Grid container spacing={2} sx={{ justifyContent: "center", alignItems: "top", px: 2, mb: 2, flex: 1 }}>
-            <Grid item container width="100vw" spacing={2} justifyContent={"center"} maxHeight={172}>
-                <Grid item xs={11} sm={2.5}>
+            <Grid container width="100vw" spacing={2} justifyContent={"center"} maxHeight={172}>
+                <Grid xs={11} sm={2.5}>
                     <Autocomplete
                         label="Course Name"
                         name="courseName"
@@ -130,7 +123,7 @@ export default function RatingCalculator({ courseOptions }) {
                         color="primary"
                     />
                 </Grid>
-                <Grid item xs={11} sm={2.5}>
+                <Grid xs={11} sm={2.5}>
                     <Autocomplete
                         label="Layout Name"
                         name="layoutName"
@@ -155,10 +148,10 @@ export default function RatingCalculator({ courseOptions }) {
                         )}
                         variant="outlined"
                         color="primary"
-                        autoHightlight
+                        autoHighlight
                     />
                 </Grid>
-                <Grid item xs={11} sm={2.5}>
+                <Grid xs={11} sm={2.5}>
                     <Input
                         label="Score (relative to par)"
                         name="score"

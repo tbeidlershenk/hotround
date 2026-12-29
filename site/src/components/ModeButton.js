@@ -11,7 +11,7 @@ export default function ModeButton(props) {
     React.useEffect(() => {
         setMode("dark");
         setMounted(true);
-    }, []);
+    }, [setMode]);
     if (!mounted) {
         return <IconButton size="sm" variant="outlined" color="neutral" {...other} sx={sx} disabled />;
     }
