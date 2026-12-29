@@ -33,12 +33,34 @@ The build is warning-free and the test passes — keep it that way; CRA surfaces
 support requires. `@testing-library/react` is still v13 against React 18.3, so test runs print one
 `ReactDOMTestUtils.act is deprecated` warning from inside RTL; that needs an RTL major bump, not a code change.
 
-Docker/deploy: `docker compose up --build` builds both images with `config/prod.json`.
-`.github/workflows/main.yml` pushes `tbeidlershenk/hotround:web` and `:bot` on every push to `main`;
-Heroku builds `Dockerfile.web` as `web` and `Dockerfile.bot` as `worker` (`heroku.yml`).
-
 There is no Python test suite and no Python linter config. `black` and `mypy` are in `requirements.txt` but
 unconfigured.
+
+## Deployment
+
+`docker-compose.yml` here is for local use only: it builds both images and runs them against
+`config/prod.json`. Its image names (`tbeidlershenk/web:latest`, `tbeidlershenk/bot:latest`) are **not** the
+ones CI publishes, so `docker compose pull` against it fetches nothing useful.
+
+Production is a self-hosted homelab server, "forge", managed from a separate repo at `~/dev/forge`. Nothing in
+this repo configures the host; the only coupling is the published image names and the env var names below.
+
+1. A push to `main` here triggers `.github/workflows/main.yml`, which builds `Dockerfile.web` and
+   `Dockerfile.bot` and pushes `tbeidlershenk/hotround:web` and `tbeidlershenk/hotround:bot` to Docker Hub.
+   No other branch triggers it, so work on a branch never rebuilds images.
+2. Forge runs those images from `ansible/roles/services/files/hotround/compose.yml` in that repo, as
+   `hotround-web` (published on `127.0.0.1:3002`, public via Traefik at `hotround.tbeidlershenk.dev`) and
+   `hotround-bot`, alongside a `sqlite-web` sidecar that browses the database over the tailnet only.
+3. `:web` and `:bot` are floating tags, and forge's apply only runs `docker compose up -d`, which does not
+   re-pull a tag already present on the host. A new build therefore reaches prod only on an explicit
+   `docker compose pull` and recreate there — pushing to `main` alone does not roll it out.
+
+In prod the containers run the Dockerfile `CMD` with **no config path argument**, so `load_config_into_env`
+never runs and every value comes from the compose `environment:` block, fed from
+`/srv/forge/compose/hotround/.env` (`HOTROUND_BOT_TOKEN`, `HOTROUND_DB_PATH`, `HOTROUND_DB_FILE_NAME`,
+`HOTROUND_DB_CONNECTION`, `HOTROUND_WEB_PORT`). The inverted precedence noted under Configuration below does
+not apply there, so a flag like `connect_to_discord` can simply be set in that stack's environment. The data volume
+mounts at `/app/data`, which is why `db_path` is `data/`.
 
 ## Configuration and untracked state
 
@@ -49,12 +71,14 @@ the ~360MB SQLite database. `util/configuration.py:load_config_into_env` flatten
 `config/scraper.json` target `data/temp/` for scraping and notebook work.
 
 Note the precedence is the reverse of the usual: `load_config_into_env` assigns unconditionally, so a key
-present in the config file **overrides** an environment variable of the same name (e.g. one set via
-docker-compose `environment:`). Env vars only take effect for keys the config file omits.
+present in the config file **overrides** an environment variable of the same name, and env vars only take
+effect for keys the config file omits. This only bites when a config path is actually passed — prod passes
+none, so there the environment is the whole configuration.
 
 Both entrypoints hard-fail at startup if `db_path + db_file_name` does not exist on disk. `db_path` is relative
-to the working directory, and the compose services mount `./data`, so the deployed DB must sit at
-`data/pdga_data.db` — locally the checked-out DB is at `data/temp/` and the repo root instead.
+to the working directory and both deployments mount their data directory at `/app/data`, so the DB has to
+resolve to `data/pdga_data.db` inside the container. Locally the checked-out DB sits at `data/temp/` and the
+repo root instead, so a local run needs `db_path`/`db_connection` pointed there.
 
 Set `connect_to_discord` to false to run the bot without a Discord token: it still opens the database and loads
 every extension, then idles until SIGTERM instead of logging in, so the container stays up with no credentials.
