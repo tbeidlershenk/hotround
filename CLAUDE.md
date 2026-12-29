@@ -1,0 +1,111 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+HotRound estimates PDGA round ratings for casual (non-sanctioned) disc golf rounds by aggregating scraped PDGA
+sanctioned tournament data. See `README.md` for the product pitch. Two deployables share one `src/` tree:
+a Flask API that serves the React site, and a Discord bot.
+
+## Commands
+
+All Python entrypoints take a config JSON path as `argv[1]` and must be run from the repo root
+(imports are rooted at `src/`, e.g. `from util.database import Database`, so `sys.path[0]` must be `src/`):
+
+```bash
+python3 src/server.py config/dev.json    # Flask + React build on $PORT (5001)
+python3 src/bot.py config/dev.json       # Discord bot (dev bot token)
+python3 src/update.py config/prod.json   # monthly scrape/refresh of courses, events, rounds
+```
+
+Frontend (`cd site`):
+
+```bash
+npm start              # CRA dev server (3000) + Flask (5001) concurrently; package.json `proxy` forwards /api/*
+npm run build          # react-scripts build -> site/build, which Flask serves as static_folder
+npm run watch          # rebuild into site/build on change; alternative to `npm start` for testing prod-ish output
+npm test               # jest/RTL; one smoke test in App.test.js
+```
+
+The build is warning-free and the test passes — keep it that way; CRA surfaces eslint as build warnings.
+`src/setupTests.js` loads jest-dom and stubs `window.matchMedia`, which jsdom lacks and MUI Joy's color-scheme
+support requires. `@testing-library/react` is still v13 against React 18.3, so test runs print one
+`ReactDOMTestUtils.act is deprecated` warning from inside RTL; that needs an RTL major bump, not a code change.
+
+Docker/deploy: `docker compose up --build` builds both images with `config/prod.json`.
+`.github/workflows/main.yml` pushes `tbeidlershenk/hotround:web` and `:bot` on every push to `main`;
+Heroku builds `Dockerfile.web` as `web` and `Dockerfile.bot` as `worker` (`heroku.yml`).
+
+There is no Python test suite and no Python linter config. `black` and `mypy` are in `requirements.txt` but
+unconfigured.
+
+## Configuration and untracked state
+
+`config/` and `data/` are gitignored and are **not** reconstructible from the repo — they hold real secrets and
+the ~360MB SQLite database. `util/configuration.py:load_config_into_env` flattens the chosen JSON file into
+`os.environ`; every module afterwards reads `os.getenv(...)`, so there is no config object to pass around.
+`config/dev.json` and `config/prod.json` point at separate Discord bot tokens; `config/scripts.json` and
+`config/scraper.json` target `data/temp/` for scraping and notebook work.
+
+Both entrypoints hard-fail at startup if `db_path + db_file_name` does not exist on disk.
+
+## Architecture
+
+**Data model** (`src/models/`, SQLAlchemy declarative, tables auto-created by `Database.__init__`):
+`Courses` → `Events` (one per PDGA tournament) → `Rounds` → one `Layouts` row (1:1) and many `Scores`.
+A `Layout` row is a single tournament round's tee/pin configuration, not a reusable course layout.
+`Course.get_name()` / `get_location()` parse the scraped `course_text` blob split on `\n\n` — courses have no
+separate name or location columns.
+
+**The core abstraction is `AggregateLayout`** (`src/models/layout.py`) — a non-persisted object that merges many
+`Round`s judged to be the "same" layout. `aggregate_layouts()` is the heart of the project:
+
+1. `filter_rounds()` drops rounds whose par/distance strings don't parse or don't match `num_holes`.
+2. `cluster_rounds()` does scipy hierarchical clustering (`linkage`/`fcluster`, single linkage) over
+   `layout.total_distance`.
+3. Within each cluster, rounds are grouped by exact par string.
+4. Each group becomes an `AggregateLayout` averaging `par_rating` and `stroke_value` across its rounds.
+
+A rating for a score is then `AggregateLayout.score_rating(score) = par_rating - score * stroke_value`.
+`par_rating` and `stroke_value` themselves come from the scraper, linearly interpolated from the best and worst
+rated players in each scraped round. Layout display names are frequency-ranked tokens from the member layout
+names (`tokenize_layout_names` / `get_descriptive_name`) — there is no canonical layout name.
+
+**Web** (`src/server.py`, `site/`): Flask serves `site/build` as its static folder, so the React app must be
+built before the server is useful. Endpoints: `/api/status` (uptime monitor), `/api/courses`,
+`/api/rating/<course_name>` (the one real endpoint; filters to layouts with `num_rounds >= 5`),
+and `/courses.txt` (human-browsable dataset dump, linked from the bot's error embeds).
+A new `Database` session is opened and closed per request.
+
+**Bot** (`src/bot.py`, `src/exts/`, `src/discord/`): disnake `InteractionBot` holding one long-lived
+`Database`. Each file in `src/exts/` is a `disnake_plugins.Plugin` exporting `setup, teardown` via
+`plugin.create_extension_handlers()`, registered explicitly in `bot.main()` — adding a command means adding both
+the file and its `load_extension` call. `/ratings` resolves a course (by discgolfscene URL, else naive token
+matching in `util/matching.py`), then hands off to `RatingsView`: a `disnake.ui.View` that owns mutable
+`course`/`layout`/`score`/`ratings_response` state, which `CourseDropdown` and `LayoutDropdown` mutate through
+`self.view` to reach each other. Dropdown lists are truncated to 24 entries plus a "my X is missing" option
+because Discord caps selects at 25.
+
+Note `src/discord/` is a local package that shadows the name of the `discord.py` library; the project uses
+disnake, so this is only a hazard if `discord.py` is ever added.
+
+**Scraper** (`src/util/scraper.py`): two-source pipeline. discgolfscene.com (locations → courses → events →
+PDGA event link) is fetched with `requests` + lxml XPath via `util/requests.py`, which sleeps between every
+request. PDGALive score pages are JS-rendered, so those go through headless Selenium Chrome
+(`chrome_binary_path` from config locally). Scraping is best-effort by design: nearly every step is wrapped in
+a broad `except` that logs and continues, so missing data is expected rather than fatal. `src/update.py` drives
+the incremental refresh and skips events that already have round data. `src/util/consts.py` holds a
+now-partly-duplicated copy of the XPaths that `scraper.py` defines inline — `scraper.py` is authoritative.
+
+`src/*.ipynb` are gitignored one-off scrape/migration notebooks that operate on `data/temp/`.
+
+## Known dead or divergent code
+
+Treat these as cleanup candidates, not patterns to follow: `src/ui/options.py` (paginated-embed view, imported
+by `exts/ratings.py` but never used), `site/src/Status.js` (unused string status enum that diverges from the
+integer `status_*` constants), `server.py`'s `status_error_no_layouts` / `status_error_no_rounds` (defined but
+never returned; the frontend no longer mirrors them), `util/matching.py:get_similar_course_names` (stub
+returning `None`), and `AggregateLayout.num_layouts` / `num_rounds` (both assigned `len(al.layouts)`).
+`AggregateLayout` also declares its fields as class-level mutable defaults, so never rely on a bare
+`AggregateLayout()` being empty — build them via `from_rounds` or `from_json`.
