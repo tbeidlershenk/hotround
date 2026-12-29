@@ -69,9 +69,6 @@ if __name__ == "__main__":
         "db_path",
         "db_file_name",
         "db_connection",
-        "kaggle_dataset",
-        "KAGGLE_USERNAME",
-        "KAGGLE_KEY",
     ]
     if connect_to_discord():
         required_config.append("bot_token")
