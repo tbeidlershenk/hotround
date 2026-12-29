@@ -48,7 +48,18 @@ the ~360MB SQLite database. `util/configuration.py:load_config_into_env` flatten
 `config/dev.json` and `config/prod.json` point at separate Discord bot tokens; `config/scripts.json` and
 `config/scraper.json` target `data/temp/` for scraping and notebook work.
 
-Both entrypoints hard-fail at startup if `db_path + db_file_name` does not exist on disk.
+Note the precedence is the reverse of the usual: `load_config_into_env` assigns unconditionally, so a key
+present in the config file **overrides** an environment variable of the same name (e.g. one set via
+docker-compose `environment:`). Env vars only take effect for keys the config file omits.
+
+Both entrypoints hard-fail at startup if `db_path + db_file_name` does not exist on disk. `db_path` is relative
+to the working directory, and the compose services mount `./data`, so the deployed DB must sit at
+`data/pdga_data.db` — locally the checked-out DB is at `data/temp/` and the repo root instead.
+
+Set `connect_to_discord` to false to run the bot without a Discord token: it still opens the database and loads
+every extension, then idles until SIGTERM instead of logging in, so the container stays up with no credentials.
+The flag defaults to true, and `bot_token` is only a required config key when it is on. `get_bool` rejects
+values it does not recognize rather than treating them as false, so a typo cannot silently take the bot offline.
 
 ## Architecture
 
