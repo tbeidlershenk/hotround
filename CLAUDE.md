@@ -33,8 +33,28 @@ The build is warning-free and the test passes — keep it that way; CRA surfaces
 support requires. `@testing-library/react` is still v13 against React 18.3, so test runs print one
 `ReactDOMTestUtils.act is deprecated` warning from inside RTL; that needs an RTL major bump, not a code change.
 
-There is no Python test suite and no Python linter config. `black` and `mypy` are in `requirements.txt` but
-unconfigured.
+There is no Python test suite and no Python linter config. `black` and `mypy` live in `requirements-dev.txt`
+(unconfigured), together with the Jupyter stack the gitignored notebooks need. `requirements.txt` holds only
+what `server.py`, `bot.py` and `update.py` import, and is the only file the Dockerfiles install — keep
+dev-only packages out of it so they stay off the production images.
+
+## Dependency pinning
+
+`site/package.json` carries an `overrides` block. It exists because `react-scripts` 5.0.1 (CRA) is
+unmaintained and pins vulnerable transitives that will never be patched upstream; each entry forces a patched
+version into CRA's tree. Two constraints are load-bearing rather than cosmetic:
+
+- `typescript` is pinned to `^4.9.5`. CRA's eslint stack runs `@typescript-eslint` 5.62, which reads
+  `ts.TypeFlags` at load time and crashes on TypeScript 7. Without the pin a fresh resolve fails the build
+  with the misleading `Environment key "jest/globals" is unknown`.
+- `webpack-dev-server` is deliberately **not** overridden. Its advisories are dev-server-only, and 5.x/6.x
+  drop the `onAfterSetupMiddleware` option CRA passes, which breaks `npm start`. `webpack-dev-middleware` is
+  overridden to `^7.4.6`, which CRA's dev server does tolerate.
+
+What remains after this is `react-scripts` itself plus the jest 27 / jsdom chain, none of it fixable without
+leaving CRA. Rebuild the lockfile with `rm package-lock.json && npm install` (not `npm install` alone) when
+changing overrides — npm keeps stale nested copies otherwise — and always re-check `npm run build`,
+`npm test` and `npm start` afterwards, since overrides fight CRA's pinned tree.
 
 ## Deployment
 
@@ -47,6 +67,7 @@ this repo configures the host; the only coupling is the published image names an
 
 1. A push to `main` here triggers `.github/workflows/main.yml`, which builds `Dockerfile.web` and
    `Dockerfile.bot` and pushes `tbeidlershenk/hotround:web` and `tbeidlershenk/hotround:bot` to Docker Hub.
+   Both are multi-arch manifests covering `linux/amd64` and `linux/arm64`.
    No other branch triggers it, so work on a branch never rebuilds images.
 2. Forge runs those images from `ansible/roles/services/files/hotround/compose.yml` in that repo, as
    `hotround-web` (published on `127.0.0.1:3002`, public via Traefik at `hotround.tbeidlershenk.dev`) and
