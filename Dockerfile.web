@@ -1,4 +1,5 @@
-FROM node:lts-alpine AS site
+# Output is static JS/CSS, so build once on the native arch instead of under QEMU per target
+FROM --platform=$BUILDPLATFORM node:lts-alpine AS site
 WORKDIR /app/site
 COPY site/package.json site/package-lock.json ./
 RUN npm ci

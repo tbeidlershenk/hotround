@@ -67,6 +67,7 @@ this repo configures the host; the only coupling is the published image names an
 
 1. A push to `main` here triggers `.github/workflows/main.yml`, which builds `Dockerfile.web` and
    `Dockerfile.bot` and pushes `tbeidlershenk/hotround:web` and `tbeidlershenk/hotround:bot` to Docker Hub.
+   Both are multi-arch manifests covering `linux/amd64` and `linux/arm64`.
    No other branch triggers it, so work on a branch never rebuilds images.
 2. Forge runs those images from `ansible/roles/services/files/hotround/compose.yml` in that repo, as
    `hotround-web` (published on `127.0.0.1:3002`, public via Traefik at `hotround.tbeidlershenk.dev`) and

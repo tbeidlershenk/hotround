@@ -23,12 +23,12 @@ jobs:
         with:
           file: Dockerfile.web
           tags: tbeidlershenk/hotround:web
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
       - name: Build HotRound Bot
         uses: docker/build-push-action@v7
         with:
           file: Dockerfile.bot
           tags: tbeidlershenk/hotround:bot
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
