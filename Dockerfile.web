@@ -1,15 +1,15 @@
-FROM node:lts-alpine as site
+FROM node:lts-alpine AS site
 WORKDIR /app/site
-COPY site/package.json .
-RUN npm install
-ADD site/ .
+COPY site/package.json site/package-lock.json ./
+RUN npm ci
+COPY site/ .
 RUN npm run build
 
 FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt requirements.txt
-RUN pip install --upgrade pip && pip install -r requirements.txt
-COPY --from=site /app/site/ ./site
-ADD src/ ./src
+RUN pip install --upgrade pip && pip install --no-cache-dir -r requirements.txt
+COPY --from=site /app/site/build ./site/build
+COPY src/ ./src
 EXPOSE 5001
 CMD ["python3", "src/server.py"]
