@@ -32,3 +32,10 @@ jobs:
           tags: tbeidlershenk/hotround:bot
           platforms: linux/amd64,linux/arm64
           push: true
+      - name: Build HotRound Update
+        uses: docker/build-push-action@v7
+        with:
+          file: Dockerfile.update
+          tags: tbeidlershenk/hotround:update
+          platforms: linux/amd64,linux/arm64
+          push: true

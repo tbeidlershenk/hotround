@@ -25,6 +25,9 @@ if not os.path.exists(db_path_full):
     logger.info(f"Database file not found at {db_path_full}.")
     exit(1)
 
+# default to the year of a month ago, so a January run still picks up December's events
+update_year = int(os.getenv("update_year") or (datetime.now() - timedelta(days=31)).year)
+
 connection = os.getenv("db_connection")
 database = Database(connection=connection)
 scraper = Scraper()
@@ -36,7 +39,11 @@ locations = scraper.get_locations_dgscene()
 #    merge back to db, updates course details
 for i, location in enumerate(locations):
     logger.info(f"{i+1}/{len(locations)} - {location}")
-    courses = scraper.get_courses_dgscene(location)
+    try:
+        courses = scraper.get_courses_dgscene(location)
+    except Exception as e:
+        logger.info(f"Error scraping location {location}: {e!r}")
+        continue
     for course in courses:
         database.merge_data(course)
     logger.info(f"Courses Found - {len(courses)}")
@@ -45,12 +52,12 @@ for i, location in enumerate(locations):
 courses = database.query_courses()
 
 # 3. scrape events for each course
-#    pull from current year
+#    pull from update_year (defaults to the year of a month ago)
 #    skip events already scraped
-#    skip events in the future
+#    skip events that have not finished
 for i, course in enumerate(courses):
     logger.info(f"{i+1}/{len(courses)} - {course.get_name()}")
-    events = scraper.get_events_dgscene(course.course_id)
+    events = scraper.get_events_dgscene(course.course_id, year=update_year)
     for event in events:
         event_exists = database.event_exists(event.event_id)
         event_has_rounds = database.event_contains_round_data(event.event_id)

@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 HotRound estimates PDGA round ratings for casual (non-sanctioned) disc golf rounds by aggregating scraped PDGA
-sanctioned tournament data. See `README.md` for the product pitch. Two deployables share one `src/` tree:
-a Flask API that serves the React site, and a Discord bot.
+sanctioned tournament data. See `README.md` for the product pitch. Three images share one `src/` tree:
+a Flask API that serves the React site, a Discord bot, and a one-shot database updater.
 
 ## Commands
 
@@ -16,7 +16,7 @@ All Python entrypoints take a config JSON path as `argv[1]` and must be run from
 ```bash
 python3 src/server.py config/dev.json    # Flask + React build on $PORT (5001)
 python3 src/bot.py config/dev.json       # Discord bot (dev bot token)
-python3 src/update.py config/prod.json   # monthly scrape/refresh of courses, events, rounds
+python3 src/update.py config/prod.json   # scrape/refresh of courses, events, rounds; `update_year` picks the year
 ```
 
 Frontend (`cd site`):
@@ -65,10 +65,11 @@ ones CI publishes, so `docker compose pull` against it fetches nothing useful.
 Production is a self-hosted homelab server, "forge", managed from a separate repo at `~/dev/forge`. Nothing in
 this repo configures the host; the only coupling is the published image names and the env var names below.
 
-1. A push to `main` here triggers `.github/workflows/main.yml`, which builds `Dockerfile.web` and
-   `Dockerfile.bot` and pushes `tbeidlershenk/hotround:web` and `tbeidlershenk/hotround:bot` to Docker Hub.
-   Both are multi-arch manifests covering `linux/amd64` and `linux/arm64`.
+1. A push to `main` here triggers `.github/workflows/main.yml`, which builds `Dockerfile.web`,
+   `Dockerfile.bot` and `Dockerfile.update` and pushes `tbeidlershenk/hotround:web`, `:bot` and `:update` to
+   Docker Hub. All are multi-arch manifests covering `linux/amd64` and `linux/arm64`.
    No other branch triggers it, so work on a branch never rebuilds images.
+   Agents may push directly to `main` here without a PR, once the change is verified to work.
 2. Forge runs those images from `ansible/roles/services/files/hotround/compose.yml` in that repo, as
    `hotround-web` (published on `127.0.0.1:3002`, public via Traefik at `hotround.tbeidlershenk.dev`) and
    `hotround-bot`, alongside a `sqlite-web` sidecar that browses the database over the tailnet only.
@@ -76,7 +77,11 @@ this repo configures the host; the only coupling is the published image names an
    re-pull a tag already present on the host. A new build therefore reaches prod only on an explicit
    `docker compose pull` and recreate there — pushing to `main` alone does not roll it out.
 
-In prod the containers run the Dockerfile `CMD` with **no config path argument**, so `load_config_into_env`
+`:update` is not part of that stack. It runs `src/update.py` once against a *copy* of the database mounted at
+`/app/data`, then exits; its DB settings are baked into the image, and `update_year` (default: the year of a month ago)
+is the only one worth passing. The run and swap steps live in forge's `docs/human/procedures/update-hotround-db.md`.
+
+In prod the web and bot containers run the Dockerfile `CMD` with **no config path argument**, so `load_config_into_env`
 never runs and every value comes from the compose `environment:` block, fed from
 `/srv/forge/compose/hotround/.env` (`HOTROUND_BOT_TOKEN`, `HOTROUND_DB_PATH`, `HOTROUND_DB_FILE_NAME`,
 `HOTROUND_DB_CONNECTION`, `HOTROUND_WEB_PORT`). The inverted precedence noted under Configuration below does
@@ -147,9 +152,10 @@ Note `src/discord/` is a local package that shadows the name of the `discord.py`
 disnake, so this is only a hazard if `discord.py` is ever added.
 
 **Scraper** (`src/util/scraper.py`): two-source pipeline. discgolfscene.com (locations → courses → events →
-PDGA event link) is fetched with `requests` + lxml XPath via `util/requests.py`, which sleeps between every
-request. PDGALive score pages are JS-rendered, so those go through headless Selenium Chrome
-(`chrome_binary_path` from config locally). Scraping is best-effort by design: nearly every step is wrapped in
+PDGA event link) is parsed from HTML with lxml XPath. Rounds come from the JSON API behind PDGA Live
+(`live-api/live_results_fetch_*`), which is undocumented. Everything goes through `util/requests.py`, which sleeps
+between requests and waits out 429s; discgolfscene.com blocks an IP for up to an hour, so never scrape it in
+parallel. Scraping is best-effort by design: nearly every step is wrapped in
 a broad `except` that logs and continues, so missing data is expected rather than fatal. `src/update.py` drives
 the incremental refresh and skips events that already have round data. `src/util/consts.py` holds a
 now-partly-duplicated copy of the XPaths that `scraper.py` defines inline — `scraper.py` is authoritative.

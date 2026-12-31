@@ -1,6 +1,6 @@
 class Consts:
-    dgscene_base_url = "https://discgolfscene.com"
-    dgscene_courses_url = "https://discgolfscene.com/courses"
+    dgscene_base_url = "https://www.discgolfscene.com"
+    dgscene_courses_url = "https://www.discgolfscene.com/courses"
     dgscene_state_xpath = """
         //div[contains(@class, "statelist")]
         //div

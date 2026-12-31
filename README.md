@@ -18,9 +18,9 @@ PDGALive layouts often differ by small amounts from tournament to tournament, wi
 
 ### Built using
 
-The frontend site is built using the `Flask` web framework to serve a `ReactJS` application. The discord bot is built using the `Disnake` python library. The dataset used by the project was scraped using `Selenium` and stored in a `SQLite` database. Applications are then deployed as `Docker` containers on a self-hosted server.
+The frontend site is built using the `Flask` web framework to serve a `ReactJS` application. The discord bot is built using the `Disnake` python library. The dataset used by the project was scraped using `Requests` and stored in a `SQLite` database. Applications are then deployed as `Docker` containers on a self-hosted server.
 
-[![My Skills](https://skillicons.dev/icons?i=python,flask,react,selenium,sqlite,docker)](https://skillicons.dev)
+[![My Skills](https://skillicons.dev/icons?i=python,flask,react,sqlite,docker)](https://skillicons.dev)
 
 ### Contributing
 
